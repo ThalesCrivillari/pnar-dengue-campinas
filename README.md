@@ -1,164 +1,163 @@
----
-title: "README: código do P1 de ME731"
-subtitle: "PNAR aplicado à dengue na Região Metropolitana de Campinas"
-author: "Thales de Souza Crivillari (RA 236312)"
-lang: pt-BR
-geometry: margin=2.3cm
-fontsize: 11pt
-colorlinks: true
----
+# pnar-dengue-campinas
 
-# O que é isto
+Poisson network autoregression for dengue in the Campinas Metropolitan Region.
 
-Este código gera todas as tabelas e figuras do relatório do P1. Nele eu ajusto o PNAR (autorregressão de
-Poisson em rede, de Armillotta e Fokianos) aos casos semanais de dengue dos 20 municípios da Região
-Metropolitana de Campinas (RMC), de 2015 a 2024, com dados do InfoDengue. Estimo o modelo com 2015 a 2023
-e guardo 2024 para testar as previsões.
+## About
 
-A análise toda está num script só, o `analise.R`.
+This code produces every table and figure in my ME731 (Multivariate Analysis, UNICAMP) project report.
+I fit the PNAR model (Poisson network autoregression, by Armillotta and Fokianos) to weekly dengue
+cases in the 20 municipalities of the Campinas Metropolitan Region (RMC), Brazil, from 2015 to 2024,
+using data from InfoDengue. The model is estimated on 2015 to 2023, and 2024 is held out to test the
+forecasts.
 
-# Arquivos
+The whole analysis is in one script, `analise.R`. The report (`ME731_P1_236312.pdf`) is in
+Portuguese, as the course requires, and so are the variable names and labels in the code.
+
+## Files
 
 ```
 ME731_P1/
-  analise.R           script da análise (gera tabelas e figuras)
+  analise.R           analysis script (writes all tables and figures)
+  ME731_P1_236312.pdf final report (Portuguese)
   dados/
-    infodengue/       um CSV por município (casos semanais, 2015-2024)
-    SP_Municipios_2025.*  malha municipal de SP (IBGE)
-    sedes_sp.csv      coordenadas das sedes municipais
-  tabelas/            saídas .tex/.csv que o relatório lê
-  figuras/            saídas .pdf que o relatório lê
+    infodengue/       one CSV per municipality (weekly cases, 2015-2024)
+    SP_Municipios_2025.*  municipal boundaries of Sao Paulo state (IBGE)
+    sedes_sp.csv      coordinates of the municipal seats
+  tabelas/            .tex/.csv outputs read by the report
+  figuras/            .pdf outputs read by the report
   relatorio/relatorio.tex
 ```
 
-# Como rodar
+## How to run
 
-Use o R 4.5 ou mais novo. Instale os pacotes uma vez:
+You need R 4.5 or later. Install the packages once:
 
 ```r
 install.packages(c("PNAR", "sf", "spdep", "igraph", "surveillance", "ggplot2",
                    "patchwork", "dplyr", "tidyr", "readr", "tseries"))
 ```
 
-Depois, com a pasta `ME731_P1` como diretório de trabalho, rode `source("analise.R")`. O `geobr` só
-é usado se a malha ou as sedes não estiverem em `dados/`.
+Then set `ME731_P1` as the working directory and run `source("analise.R")`. The `geobr` package is
+only needed if the boundaries or the seat coordinates are missing from `dados/`.
 
-Os dados já vêm na pasta, então o script roda sem internet. Ele só vai à API do InfoDengue se faltar o
-CSV de algum município em `dados/infodengue/`. A semente é fixa (`set.seed(236312)`), então os
-resultados se repetem a cada execução.
+The data ship with the repository, so the script runs offline. It calls the InfoDengue API only for a
+municipality whose CSV is missing from `dados/infodengue/`. The seed is fixed
+(`set.seed(236312)`), so every run gives the same results.
 
-Para gerar o PDF, compile `relatorio/relatorio.tex`. Ele lê as tabelas e figuras direto de `tabelas/`
-e `figuras/`.
+To build the report, compile `relatorio/relatorio.tex`. It reads the tables and figures straight from
+`tabelas/` and `figuras/`.
 
-# O que o `analise.R` faz
+## What `analise.R` does
 
-## 1. Preparação
+### 1. Setup
 
-O script lê a malha de SP e as coordenadas das sedes, define os 20 códigos IBGE da RMC e a região
-ampliada, que é a Região Geográfica Intermediária de Campinas (87 municípios). Trocando `REGIAO_GRANDE`
-para `"140"`, a região ampliada passa a ser os 140 municípios mais próximos de Campinas.
+The script reads the Sao Paulo boundaries and seat coordinates, and defines the 20 IBGE codes of the
+RMC and a larger region, the Campinas Intermediate Geographic Region (87 municipalities). Setting
+`REGIAO_GRANDE` to `"140"` switches the larger region to the 140 municipalities closest to Campinas.
 
-Em seguida junta os CSVs do InfoDengue e fica só com as semanas de 2015/01 a 2024/52. A função
-`prepara()` monta a matriz de casos $Y$ (semanas $\times$ municípios), a população de cada município e
-quatro redes. Na de contiguidade, dois municípios são vizinhos quando fazem fronteira. Na de k vizinhos,
-cada um se liga às 4 sedes mais próximas. A de distância inversa dá peso $1/d_{ij}$ até um raio $d^*$,
-a menor distância que deixa todo município com pelo menos um vizinho (18,3 km na RMC). A gravitacional
-dá peso $\text{pop}_j / d_{ij}^2$. Cada rede é normalizada por linha, de modo que cada linha de $W$
-soma 1.
+It then merges the InfoDengue CSVs and keeps weeks 2015/01 to 2024/52. The function `prepara()` builds
+the case matrix $Y$ (weeks $\times$ municipalities), the population of each municipality, and four
+networks. In the contiguity network, two municipalities are neighbours when they share a border. In
+the k-nearest network, each one links to the 4 closest seats. The inverse distance network uses
+weight $1/d_{ij}$ up to a radius $d^*$, the smallest distance that gives every municipality at least
+one neighbour (18.3 km in the RMC). The gravity network uses weight $\text{pop}_j / d_{ij}^2$. Each
+network is row-normalized, so every row of $W$ sums to 1.
 
-## 2. Validação com o exemplo do pacote
+### 2. Check against the package example
 
-Antes de mexer na dengue, o script ajusta o PNAR linear aos dados de influenza (`fluBYBW`) usados no
-artigo do pacote no R Journal. Assim dá para conferir se o pacote devolve os mesmos números do artigo
+Before touching the dengue data, the script fits the linear PNAR to the influenza data (`fluBYBW`) from
+the package paper in the R Journal, to confirm the package returns the same numbers as the paper
 (`tabelas/validacao.tex`).
 
-## 3. Descrição dos dados (seções 3.1 a 3.3 do relatório)
+### 3. Describing the data (report sections 3.1 to 3.3)
 
-| Saída | O que mostra |
+| Output | What it shows |
 |---|---|
-| `redes.tex`, `redes.pdf` | Tamanho de cada rede e as ligações desenhadas no mapa |
-| `series.pdf` | Total de casos na RMC e mapa de calor por município |
-| `descritiva.tex` | Média, variância, razão variância/média e % de zeros por município |
-| `cor_qq.pdf` | Correlação entre municípios e QQ-plot da distância de Mahalanobis, que mostra que a Normal não serve |
-| `moran.tex` | Teste I de Moran da incidência em cada rede |
-| `acf_ccf.pdf` | Autocorrelação de 4 municípios e defasagem em relação a Campinas |
-| `estacionariedade.tex` | Testes ADF e KPSS por município |
-| `media_variancia.pdf` | Média contra variância em blocos de 13 semanas (inclinação 1,59) |
+| `redes.tex`, `redes.pdf` | Size of each network and its links drawn on the map |
+| `series.pdf` | Total RMC cases and a heat map by municipality |
+| `descritiva.tex` | Mean, variance, variance/mean ratio and % of zeros by municipality |
+| `cor_qq.pdf` | Correlation between municipalities and a Mahalanobis distance QQ plot, which rules out the Normal |
+| `moran.tex` | Moran's I test of incidence on each network |
+| `acf_ccf.pdf` | Autocorrelation for 4 municipalities and lag relative to Campinas |
+| `estacionariedade.tex` | ADF and KPSS tests by municipality |
+| `media_variancia.pdf` | Mean against variance in 13-week blocks (slope 1.59) |
 
-## 4. Estimação (seção 3.4)
+### 4. Estimation (section 3.4)
 
-A função `ajusta_grade()` ajusta 32 modelos, combinando 4 redes, 2 formas (linear e log-linear) e
-ordens $p$ de 1 a 4. Todos usam a fatia da população como covariável e são estimados com
-`lin_estimnarpq` e `log_lin_estimnarpq`, do pacote PNAR. Em cada forma fica o modelo de menor QIC.
+The function `ajusta_grade()` fits 32 models, crossing 4 networks, 2 forms (linear and log-linear) and
+orders $p$ from 1 to 4. All of them use the population share as a covariate and are estimated with
+`lin_estimnarpq` and `log_lin_estimnarpq` from the PNAR package. For each form, the model with the
+lowest QIC is kept.
 
-| Saída | O que mostra |
+| Output | What it shows |
 |---|---|
-| `qic.csv`, `qic.pdf` | QIC de todos os modelos |
-| `comparacao_redes.tex` | As quatro redes comparadas na ordem escolhida |
-| `coeficientes.tex` | Estimativas, erros padrão e p-valores dos dois modelos escolhidos |
+| `qic.csv`, `qic.pdf` | QIC of every model |
+| `comparacao_redes.tex` | The four networks compared at the chosen order |
+| `coeficientes.tex` | Estimates, standard errors and p-values of the two chosen models |
 
-No linear, ganha $p = 1$ com a rede de distância inversa ($\beta_{11} = 0{,}0097$ e
-$\beta_{21} = 0{,}968$). No log-linear, ganha $p = 2$ com a rede gravitacional ($\beta_{11} = 0{,}60$ e
-$\beta_{12} = -0{,}57$). Como os dois coeficientes da rede têm sinais opostos e quase o mesmo tamanho, o
-que entra no modelo é o crescimento dos casos nos vizinhos de uma semana para a outra.
+The linear model picks $p = 1$ with the inverse distance network ($\beta_{11} = 0.0097$,
+$\beta_{21} = 0.968$). The log-linear model picks $p = 2$ with the gravity network
+($\beta_{11} = 0.60$, $\beta_{12} = -0.57$). Since the two network coefficients have opposite signs and
+nearly the same size, what enters the model is the week-to-week growth of cases in the neighbours.
 
-## 5. Extensão sazonal (seção 3.7)
+### 5. Seasonal extension (section 3.7)
 
-O pacote não aceita sazonalidade, então a função `pnar_sazonal()` refaz o log-linear à mão com
-`glm.fit`. Ela acrescenta senos e cossenos de período 52 semanas ($K = 1$ ou $2$ harmônicos) e calcula
-o erro padrão sanduíche (QMLE) e o QIC. Com $K = 0$ ela devolve exatamente o resultado do pacote, o que
-confere a implementação. Saídas: `sazonal.tex` e `coef_sazonal.tex`.
+The package does not handle seasonality, so `pnar_sazonal()` refits the log-linear model by hand with
+`glm.fit`. It adds sines and cosines with a 52-week period ($K = 1$ or $2$ harmonics) and computes
+sandwich (QMLE) standard errors and the QIC. With $K = 0$ it reproduces the package result exactly,
+which checks the implementation. Outputs: `sazonal.tex` and `coef_sazonal.tex`.
 
-## 6. Diagnóstico (seção 3.5)
+### 6. Diagnostics (section 3.5)
 
-Para os resíduos de Pearson de cada modelo, o script calcula a dispersão, faz o teste de Ljung-Box por
-município (nos resíduos e nos quadrados) e o teste multivariado de Hosking (`diagnostico.tex`,
-`diagnostico.pdf`). Também roda o teste escore de linearidade do pacote (`score_test_nonlinpq_h0`). O
-p-valor dá 0,29, então os dados não pedem o modelo não linear (`teste_linearidade.txt`).
+For the Pearson residuals of each model, the script computes the dispersion, runs Ljung-Box tests by
+municipality (on the residuals and on their squares) and the multivariate Hosking test
+(`diagnostico.tex`, `diagnostico.pdf`). It also runs the package's score test for linearity
+(`score_test_nonlinpq_h0`). The p-value is 0.29, so the data give no reason to move to the nonlinear
+model (`teste_linearidade.txt`).
 
-## 7. Previsão de 2024 (seção 3.6)
+### 7. 2024 forecasts (section 3.6)
 
-A função `preve()` prevê um passo à frente cada uma das 52 semanas de 2024. Os modelos são comparados
-pelo MAE, pelo RMSE e pelo RPS (*ranked probability score*). O RPS avalia a distribuição de Poisson
-prevista inteira, enquanto o MAE e o RMSE olham só a média.
+The function `preve()` makes one-step-ahead forecasts for each of the 52 weeks of 2024. Models are
+compared by MAE, RMSE and RPS (ranked probability score). The RPS scores the whole forecast Poisson
+distribution, while MAE and RMSE look only at the mean.
 
-| Modelo | RPS |
+| Model | RPS |
 |---|---|
-| PNAR log-linear sazonal | 39,9 |
-| PNAR log-linear | 43,2 |
-| PNAR linear | 48,2 |
-| Ingênuo (repete a semana anterior) | 48,4 |
-| VAR de Poisson sem restrição | 83,0 |
+| Seasonal log-linear PNAR | 39.9 |
+| Log-linear PNAR | 43.2 |
+| Linear PNAR | 48.2 |
+| Naive (repeats last week) | 48.4 |
+| Unrestricted Poisson VAR | 83.0 |
 
-Saídas: `previsao.tex` e `previsao.pdf`.
+Outputs: `previsao.tex` and `previsao.pdf`.
 
-## 8. Região ampliada (seção 3.8)
+### 8. Larger region (section 3.8)
 
-O script repete a escolha dos modelos e a previsão nos 87 municípios da região de Campinas, para ver se
-as conclusões continuam valendo. Ali ganham k vizinhos no linear ($p = 1$) e gravitacional no
-log-linear ($p = 1$), e o log-linear sazonal segue com a melhor previsão. Saídas: `redes_grande.tex`,
-`qic_grande.csv`, `sensibilidade_coef.tex`, `sensibilidade_selecao.tex`, `previsao_grande.tex` e
-`mapa_grande.pdf`.
+The script repeats model selection and forecasting on the 87 municipalities of the Campinas region, to
+see whether the conclusions hold. There, k-nearest wins for the linear model ($p = 1$) and gravity for
+the log-linear one ($p = 1$), and the seasonal log-linear model still forecasts best. Outputs:
+`redes_grande.tex`, `qic_grande.csv`, `sensibilidade_coef.tex`, `sensibilidade_selecao.tex`,
+`previsao_grande.tex` and `mapa_grande.pdf`.
 
-No fim, os objetos principais são salvos em `tabelas/resultados.RData`.
+At the end, the main objects are saved to `tabelas/resultados.RData`.
 
-# Funções do script
+## Functions in the script
 
-| Função | Para que serve |
+| Function | Purpose |
 |---|---|
-| `prepara()` | Monta $Y$, a população e as quatro redes de um conjunto de municípios |
-| `ajusta_grade()` | Ajusta a grade de modelos PNAR e escolhe pelo QIC |
-| `lambda_pnar()` | Calcula a média condicional $\lambda_t$ de um PNAR ajustado, usada no diagnóstico e na previsão |
-| `pnar_sazonal()` | PNAR log-linear com harmônicos sazonais e erro padrão sanduíche |
-| `preve()` | Previsões de 2024 com MAE, RMSE e RPS |
-| `rps_pois()` | RPS da distribuição de Poisson |
-| `hosking()` | Teste portmanteau multivariado de Hosking |
-| `salva_tex()`, `salva_fig()` | Gravam as tabelas em LaTeX e as figuras em PDF |
+| `prepara()` | Builds $Y$, population and the four networks for a set of municipalities |
+| `ajusta_grade()` | Fits the grid of PNAR models and selects by QIC |
+| `lambda_pnar()` | Computes the conditional mean $\lambda_t$ of a fitted PNAR, used in diagnostics and forecasting |
+| `pnar_sazonal()` | Log-linear PNAR with seasonal harmonics and sandwich standard errors |
+| `preve()` | 2024 forecasts with MAE, RMSE and RPS |
+| `rps_pois()` | RPS for the Poisson distribution |
+| `hosking()` | Hosking's multivariate portmanteau test |
+| `salva_tex()`, `salva_fig()` | Write tables as LaTeX and figures as PDF |
 
-# Referências
+## References
 
-- Armillotta, M. e Fokianos, K. (2024). Count network autoregression. *Journal of Time Series
+- Armillotta, M. and Fokianos, K. (2024). Count network autoregression. *Journal of Time Series
   Analysis*, 45(4), 584-612.
-- Armillotta, M., Tsagris, M. e Fokianos, K. (2023). Inference for network count time series with the
+- Armillotta, M., Tsagris, M. and Fokianos, K. (2023). Inference for network count time series with the
   R package PNAR. *The R Journal*, RJ-2023-094.
 - InfoDengue: <https://info.dengue.mat.br>
